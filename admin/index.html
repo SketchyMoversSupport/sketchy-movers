@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Sketchy Movers · Stats</title>
+<!--
+  Private stats dashboard for the developer. Holds no secrets: the anon key is
+  public (it ships in the app too), and admin_stats() on the server answers only
+  accounts listed in public.admins. Sign in with Google, or with an email +
+  password account. ?demo=1 shows made-up sample data (for layout checks).
+-->
+<style>
+  .viz-root {
+    color-scheme: light;
+    --page: #f4f2ec;
+    --surface-1: #ffffff;
+    --border: #dedad0;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --grid: #ebe8e0;
+    --series-1: #257de0;
+    --series-1-hover: #1b62b3;
+    --accent: #f2a600;
+    --critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --page: #111111;
+      --surface-1: #191919;
+      --border: #2e2e2e;
+      --text-primary: #efefef;
+      --text-secondary: #9c9c9c;
+      --grid: #262626;
+      --series-1: #338ced;
+      --series-1-hover: #6aaaf2;
+      --critical: #ef6a6a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  .viz-root {
+    min-height: 100vh; background: var(--page); color: var(--text-primary);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding: 24px 16px 48px;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  h1 span { color: var(--accent); }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  .muted { color: var(--text-secondary); font-size: 13px; }
+  .spacer { flex: 1; }
+  button, .btn {
+    font: inherit; font-size: 14px; border: 1px solid var(--border); background: var(--surface-1);
+    color: var(--text-primary); border-radius: 8px; padding: 8px 14px; cursor: pointer;
+  }
+  button.primary { background: var(--text-primary); color: var(--surface-1); border-color: var(--text-primary); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .tile .label { font-size: 12px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+  .tile .value { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .tile .sub { font-size: 12px; color: var(--text-secondary); }
+  .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #0aac23; margin-right: 6px; vertical-align: middle; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-top: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 600; color: var(--text-secondary); font-size: 12px; padding: 6px 4px; border-bottom: 1px solid var(--border); }
+  td { padding: 6px 4px; border-bottom: 1px solid var(--grid); }
+  td.num, th.num { text-align: right; }
+  .chart-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .chart-head h2 { margin: 0; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 5px 10px; font-size: 13px; }
+  .seg button[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-1); }
+  .chart { position: relative; }
+  svg text { fill: var(--text-secondary); font-size: 11px; }
+  .tooltip {
+    position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+    white-space: nowrap; display: none;
+  }
+  .tooltip strong { font-variant-numeric: tabular-nums; }
+  .signin { max-width: 380px; margin: 48px auto; display: grid; gap: 10px; }
+  .signin input { font: inherit; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); color: var(--text-primary); }
+  .error { color: var(--critical); font-size: 14px; }
+  .demo-banner { background: var(--accent); color: #191919; font-weight: 600; text-align: center; padding: 6px; border-radius: 8px; margin-bottom: 12px; }
+  .hidden { display: none !important; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+  <header>
+    <h1>Sketchy Movers <span>Stats</span></h1>
+    <span class="muted" id="updated"></span>
+    <span class="spacer"></span>
+    <button id="refresh" class="hidden">Refresh</button>
+    <button id="signout" class="hidden">Sign out</button>
+  </header>
+
+  <div id="demoBanner" class="demo-banner hidden">SAMPLE DATA: made-up numbers for checking the layout</div>
+
+  <section id="signinView" class="signin hidden">
+    <div class="card" style="display:grid;gap:10px">
+      <h2>Sign in</h2>
+      <p class="muted" style="margin:0">Only accounts on the admin list can see the stats.</p>
+      <button id="google" class="primary">Continue with Google</button>
+      <div class="muted" style="text-align:center">or</div>
+      <input id="email" type="email" placeholder="Email" autocomplete="username">
+      <input id="password" type="password" placeholder="Password" autocomplete="current-password">
+      <button id="emailSignin">Sign in with email</button>
+      <div id="signinError" class="error"></div>
+    </div>
+  </section>
+
+  <section id="denied" class="signin hidden">
+    <div class="card">
+      <h2>Not on the admin list</h2>
+      <p class="muted">You're signed in as <strong id="deniedWho"></strong>, but this account can't see the stats yet. Add it to <code>public.admins</code> in Supabase (SQL Editor):</p>
+      <pre id="deniedSql" style="white-space:pre-wrap;font-size:12px"></pre>
+    </div>
+  </section>
+
+  <main id="statsView" class="hidden">
+    <div class="tiles">
+      <div class="card tile"><div class="label"><span class="live-dot" aria-hidden="true"></span>Playing now</div><div class="value" id="onlineNow">-</div><div class="sub">app open in the last 2 min</div></div>
+      <div class="card tile"><div class="label">Players today</div><div class="value" id="activeToday">-</div><div class="sub">UTC day</div></div>
+      <div class="card tile"><div class="label">Last 7 days</div><div class="value" id="active7">-</div><div class="sub"><span id="active30">-</span> in 30 days</div></div>
+      <div class="card tile"><div class="label">Installs</div><div class="value" id="installs">-</div><div class="sub"><span id="installsToday">-</span> new today</div></div>
+      <div class="card tile"><div class="label">Online accounts</div><div class="value" id="accounts">-</div><div class="sub"><span id="accountsToday">-</span> new today · <span id="drivers">-</span> raced this week</div></div>
+      <div class="card tile"><div class="label">Revenue (7 days)</div><div class="value" id="revenue7">-</div><div class="sub" id="revenueSub">App Store, before Apple's cut</div></div>
+    </div>
+
+    <div class="card">
+      <div class="chart-head">
+        <h2 id="chartTitle">Players per day</h2>
+        <span class="spacer"></span>
+        <div class="seg" role="group" aria-label="Chart measure">
+          <button data-measure="active" aria-pressed="true">Players</button>
+          <button data-measure="new_installs" aria-pressed="false">New installs</button>
+          <button data-measure="purchases" aria-pressed="false">Purchases</button>
+        </div>
+        <button id="tableToggle" aria-pressed="false">Table</button>
+      </div>
+      <div class="chart" id="chart"></div>
+      <div id="dailyTable" class="hidden"></div>
+      <div class="muted" style="margin-top:6px">Last 30 days, UTC. Players = installs that opened the game that day.</div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <h2>Sales by item (real purchases)</h2>
+        <div id="byProduct"></div>
+      </div>
+      <div class="card">
+        <h2>Latest purchases</h2>
+        <div id="recent"></div>
+        <div class="muted" style="margin-top:6px">Sandbox / Xcode rows are test buys and don't count in revenue.</div>
+      </div>
+    </div>
+  </main>
+</div>
+</div>
+
+<script type="module">
+const SUPABASE_URL = "https://xktqhrbcmfokjlkhunhp.supabase.co";
+const SUPABASE_ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhrdHFocmJjbWZva2psa2h1bmhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxMTIwMTYsImV4cCI6MjExMjY4ODAxNn0.GjHxTqesiSGSho2qtjXw0Y-YXgQJ4bB_bMTIO8q1ex4";
+
+const $ = (id) => document.getElementById(id);
+const show = (id, on = true) => $(id).classList.toggle("hidden", !on);
+const fmt = (n) => Number(n ?? 0).toLocaleString();
+const money = (n, cur) => {
+  try { return new Intl.NumberFormat(undefined, { style: "currency", currency: cur || "USD" }).format(Number(n ?? 0)); }
+  catch { return `${Number(n ?? 0).toFixed(2)} ${cur ?? ""}`; }
+};
+
+let stats = null;
+let measure = "active";
+const demo = new URLSearchParams(location.search).has("demo");
+let supabase = null;
+
+function el(tag, attrs = {}, text) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function table(headers, rows, numericCols = []) {
+  const t = el("table");
+  const tr = el("tr");
+  headers.forEach((h, i) => tr.appendChild(el("th", numericCols.includes(i) ? { class: "num" } : {}, h)));
+  t.appendChild(el("thead")).appendChild(tr);
+  const body = t.appendChild(el("tbody"));
+  if (!rows.length) {
+    const r = el("tr"); const c = el("td", { colspan: headers.length, class: "muted" }, "Nothing yet.");
+    r.appendChild(c); body.appendChild(r);
+  }
+  rows.forEach((row) => {
+    const r = el("tr");
+    row.forEach((cell, i) => r.appendChild(el("td", numericCols.includes(i) ? { class: "num" } : {}, cell)));
+    body.appendChild(r);
+  });
+  return t;
+}
+
+// ---- Bar chart: one series, one hue, baseline-anchored rounded tops, hover tooltip.
+function drawChart() {
+  const host = $("chart");
+  host.replaceChildren();
+  const data = (stats?.daily ?? []).map((d) => ({ day: d.day, v: Number(d[measure] ?? 0) }));
+  const W = host.clientWidth || 900, H = 220, L = 34, R = 8, T = 10, B = 26;
+  const max = Math.max(1, ...data.map((d) => d.v));
+  const nice = (m) => { const p = 10 ** Math.floor(Math.log10(m)); return Math.ceil(m / p) * p; };
+  const top = nice(max);
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", W); svg.setAttribute("height", H);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `${$("chartTitle").textContent}, last 30 days. Use the Table button for the numbers.`);
+  const y = (v) => T + (H - T - B) * (1 - v / top);
+  for (let i = 0; i <= 4; i++) {
+    const v = (top / 4) * i, yy = y(v);
+    const line = document.createElementNS(ns, "line");
+    Object.entries({ x1: L, x2: W - R, y1: yy, y2: yy, stroke: "var(--grid)", "stroke-width": 1 }).forEach(([k, val]) => line.setAttribute(k, val));
+    svg.appendChild(line);
+    const t = document.createElementNS(ns, "text");
+    t.setAttribute("x", L - 6); t.setAttribute("y", yy + 4); t.setAttribute("text-anchor", "end");
+    t.textContent = fmt(v);
+    svg.appendChild(t);
+  }
+  const n = Math.max(1, data.length), slot = (W - L - R) / n, bw = Math.max(2, Math.min(22, slot - 2));
+  const tip = el("div", { class: "tooltip", role: "status" });
+  data.forEach((d, i) => {
+    const x = L + i * slot + (slot - bw) / 2, h = (H - T - B) - (y(d.v) - T), yy = y(d.v);
+    const r = Math.min(4, bw / 2, h);
+    const path = document.createElementNS(ns, "path");
+    const base = H - B;
+    path.setAttribute("d", h <= 0 ? "" :
+      `M${x},${base} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + bw - r} Q${x + bw},${yy} ${x + bw},${yy + r} V${base} Z`);
+    path.setAttribute("fill", "var(--series-1)");
+    svg.appendChild(path);
+    // Hit target: the full column, bigger than the bar.
+    const hit = document.createElementNS(ns, "rect");
+    Object.entries({ x: L + i * slot, y: T, width: slot, height: H - T - B, fill: "transparent", tabindex: 0 }).forEach(([k, val]) => hit.setAttribute(k, val));
+    const label = new Date(d.day + "T00:00:00Z").toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+    const enter = () => {
+      path.setAttribute("fill", "var(--series-1-hover)");
+      tip.replaceChildren(el("strong", {}, fmt(d.v)), document.createTextNode(" · " + label));
+      tip.style.display = "block";
+      const left = Math.min(Math.max(0, x + bw / 2 - 50), W - 120);
+      tip.style.left = left + "px"; tip.style.top = Math.max(0, yy - 40) + "px";
+    };
+    const leave = () => { path.setAttribute("fill", "var(--series-1)"); tip.style.display = "none"; };
+    hit.addEventListener("pointerenter", enter); hit.addEventListener("pointerleave", leave);
+    hit.addEventListener("focus", enter); hit.addEventListener("blur", leave);
+    svg.appendChild(hit);
+    if (i % 5 === 0 || i === n - 1) {
+      const t = document.createElementNS(ns, "text");
+      const last = i === n - 1;
+      t.setAttribute("x", last ? W - R : L + i * slot + slot / 2); t.setAttribute("y", H - 8);
+      t.setAttribute("text-anchor", last ? "end" : "middle");
+      t.textContent = label;
+      svg.appendChild(t);
+    }
+  });
+  host.appendChild(svg);
+  host.appendChild(tip);
+
+  const tbl = $("dailyTable");
+  tbl.replaceChildren(table(["Day (UTC)", "Players", "New installs", "Purchases"],
+    [...(stats?.daily ?? [])].reverse().map((d) => [d.day, fmt(d.active), fmt(d.new_installs), fmt(d.purchases)]), [1, 2, 3]));
+}
+
+function render() {
+  show("statsView"); show("signinView", false); show("denied", false);
+  show("refresh", !demo); show("signout", !demo);
+  $("onlineNow").textContent = fmt(stats.online_now);
+  $("activeToday").textContent = fmt(stats.active_today);
+  $("active7").textContent = fmt(stats.active_7d);
+  $("active30").textContent = fmt(stats.active_30d);
+  $("installs").textContent = fmt(stats.installs_total);
+  $("installsToday").textContent = fmt(stats.installs_today);
+  $("accounts").textContent = fmt(stats.accounts_total);
+  $("accountsToday").textContent = fmt(stats.accounts_today);
+  $("drivers").textContent = fmt(stats.online_drivers_this_week);
+  const prod = (stats.purchases ?? []).filter((p) => p.environment === "Production");
+  if (prod.length === 0) { $("revenue7").textContent = money(0, "USD"); }
+  else { $("revenue7").textContent = prod.map((p) => money(p.revenue_7d, p.currency)).join(" + "); }
+  const today = prod.reduce((a, p) => a + Number(p.count_today ?? 0), 0);
+  $("revenueSub").textContent = `${fmt(today)} sold today · before Apple's cut`;
+  $("updated").textContent = "Updated " + new Date(stats.generated_at).toLocaleTimeString();
+  $("byProduct").replaceChildren(table(["Item", "Sold", "Revenue"],
+    (stats.by_product ?? []).map((p) => [p.product, fmt(p.count), money(p.revenue, p.currency)]), [1, 2]));
+  $("recent").replaceChildren(table(["When", "Item", "Price", "Where"],
+    (stats.recent_purchases ?? []).map((p) => [new Date(p.created_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
+      p.product, money(p.price, p.currency), p.environment === "Production" ? "App Store" : (p.environment ?? "?")]), [2]));
+  drawChart();
+}
+
+async function load() {
+  if (demo) { stats = sampleData(); render(); return; }
+  const { data, error } = await supabase.rpc("admin_stats");
+  if (error) {
+    if ((error.message || "").includes("not_admin")) {
+      const { data: u } = await supabase.auth.getUser();
+      $("deniedWho").textContent = u?.user?.email ?? "this account";
+      $("deniedSql").textContent = `insert into public.admins (user_id) values ('${u?.user?.id ?? "?"}');`;
+      show("denied"); show("statsView", false); show("signinView", false); show("signout");
+    } else {
+      $("signinError").textContent = "Couldn't load the stats: " + error.message;
+      show("signinView");
+    }
+    return;
+  }
+  stats = data; render();
+}
+
+async function start() {
+  document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+    measure = b.dataset.measure;
+    document.querySelectorAll(".seg button").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+    $("chartTitle").textContent = { active: "Players per day", new_installs: "New installs per day", purchases: "Purchases per day" }[measure];
+    drawChart();
+  }));
+  $("tableToggle").addEventListener("click", () => {
+    const on = $("tableToggle").getAttribute("aria-pressed") !== "true";
+    $("tableToggle").setAttribute("aria-pressed", String(on));
+    show("dailyTable", on); show("chart", !on);
+  });
+  addEventListener("resize", () => stats && drawChart());
+  if (demo) { show("demoBanner"); load(); return; }
+
+  const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
+  supabase = createClient(SUPABASE_URL, SUPABASE_ANON, { auth: { flowType: "pkce", detectSessionInUrl: true, persistSession: true } });
+  $("google").addEventListener("click", () => supabase.auth.signInWithOAuth({
+    provider: "google", options: { redirectTo: location.origin + location.pathname } }));
+  $("emailSignin").addEventListener("click", async () => {
+    $("signinError").textContent = "";
+    const { error } = await supabase.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value });
+    if (error) { $("signinError").textContent = "Sign-in failed: " + error.message; return; }
+    load();
+  });
+  $("signout").addEventListener("click", async () => { await supabase.auth.signOut(); location.reload(); });
+  $("refresh").addEventListener("click", load);
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session) { load(); } else { show("signinView"); }
+  // Live numbers: refresh every minute while the page is open.
+  setInterval(() => { if (session && !document.hidden) load(); }, 60_000);
+}
+
+function sampleData() {
+  const days = [], now = new Date();
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
+    const base = 40 + (29 - i) * 6;
+    days.push({ day: d.toISOString().slice(0, 10), active: Math.round(base + 25 * Math.sin(i / 2)),
+      new_installs: Math.round(base / 4 + 6 * Math.cos(i)), purchases: Math.max(0, Math.round(base / 30 + 2 * Math.sin(i))) });
+  }
+  return {
+    generated_at: new Date().toISOString(), online_now: 12, active_today: days.at(-1).active, active_7d: 512, active_30d: 1430,
+    installs_total: 1820, installs_today: days.at(-1).new_installs, accounts_total: 310, accounts_today: 9, online_drivers_this_week: 140,
+    purchases: [{ environment: "Production", currency: "USD", count: 96, revenue: 254.04, count_today: 4, revenue_today: 9.96, revenue_7d: 61.9 },
+                { environment: "Sandbox", currency: "USD", count: 3, revenue: 8.97, count_today: 0, revenue_today: 0, revenue_7d: 0 }],
+    by_product: [{ product: "starter_cash_pack", count: 51, revenue: 50.49, currency: "USD" },
+                 { product: "remove_ads", count: 22, revenue: 109.78, currency: "USD" },
+                 { product: "insurance_pack", count: 15, revenue: 14.85, currency: "USD" },
+                 { product: "mega_cash_pack", count: 8, revenue: 39.92, currency: "USD" }],
+    recent_purchases: [{ product: "remove_ads", price: 4.99, currency: "USD", environment: "Production", created_at: new Date(Date.now() - 3.6e6).toISOString() },
+                       { product: "starter_cash_pack", price: 0.99, currency: "USD", environment: "Production", created_at: new Date(Date.now() - 7.2e6).toISOString() },
+                       { product: "insurance_pack", price: 0.99, currency: "USD", environment: "Sandbox", created_at: new Date(Date.now() - 9e6).toISOString() }],
+    daily: days,
+  };
+}
+
+start();
+</script>
+</body>
+</html>
