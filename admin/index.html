@@ -88,6 +88,23 @@
   .error { color: var(--critical); font-size: 14px; }
   .demo-banner { background: var(--accent); color: #191919; font-weight: 600; text-align: center; padding: 6px; border-radius: 8px; margin-bottom: 12px; }
   .hidden { display: none !important; }
+  .tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+  .tabs button { padding: 6px 12px; font-size: 13px; }
+  .tabs button[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-1); border-color: var(--text-primary); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  .row input, .row select, textarea { font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid var(--border);
+    border-radius: 8px; background: var(--surface-1); color: var(--text-primary); }
+  .row input[type=text] { flex: 1 1 220px; }
+  .row input[type=number] { width: 170px; }
+  textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+  button.danger { color: var(--critical); border-color: var(--critical); }
+  .facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 14px; margin: 8px 0 12px; }
+  .facts > div { overflow-wrap: anywhere; }
+  .admin-section { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 10px; }
+  .admin-section h3 { margin: 0 0 4px; font-size: 15px; }
+  .admin-note { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text-primary);
+    color: var(--surface-1); padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 10; max-width: 90vw; }
+  .admin-note.bad { background: var(--critical); color: #fff; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>
 </head>
@@ -96,6 +113,14 @@
 <div class="wrap">
   <header>
     <h1>Sketchy Movers <span>Stats</span></h1>
+    <nav id="tabs" class="tabs hidden" aria-label="Admin pages">
+      <button data-view="stats" aria-pressed="true">Stats</button>
+      <button data-view="players" aria-pressed="false">Players</button>
+      <button data-view="reports" aria-pressed="false">Reports</button>
+      <button data-view="errors" aria-pressed="false">Errors</button>
+      <button data-view="ops" aria-pressed="false">Live ops</button>
+      <button data-view="audit" aria-pressed="false">Audit log</button>
+    </nav>
     <span class="muted" id="updated"></span>
     <span class="spacer"></span>
     <button id="refresh" class="hidden">Refresh</button>
@@ -163,6 +188,66 @@
       </div>
     </div>
   </main>
+
+  <!-- Admin tools (2026-12-16). The server checks is_admin() on every call and logs it. -->
+  <main id="playersView" class="hidden">
+    <div class="card">
+      <h2>Find a player</h2>
+      <div class="row">
+        <input id="playerQuery" type="text" placeholder="Driver name or account id (empty = newest 50)">
+        <button id="playerSearch" class="primary">Search</button>
+      </div>
+      <div id="playerList"></div>
+    </div>
+    <div id="playerDetail" class="card hidden" style="margin-top:12px"></div>
+  </main>
+
+  <main id="reportsView" class="hidden">
+    <div class="card">
+      <div class="chart-head"><h2>Player reports</h2><span class="spacer"></span>
+        <label class="muted"><input type="checkbox" id="openOnly" checked> Open only</label></div>
+      <div id="reportList"></div>
+    </div>
+  </main>
+
+  <main id="errorsView" class="hidden">
+    <div class="card">
+      <div class="chart-head"><h2>Errors and crashes</h2><span class="spacer"></span>
+        <select id="errorDays"><option value="1">Last day</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select></div>
+      <div id="errorList"></div>
+      <div class="muted" style="margin-top:6px">Sent by phones with a random install id, no account. Crash and hang lines come from Apple (MetricKit), usually a day later.</div>
+    </div>
+  </main>
+
+  <main id="opsView" class="hidden">
+    <div class="grid2" style="margin-top:0">
+      <div class="card">
+        <h2>Game switches</h2>
+        <div id="flagList"></div>
+        <div class="muted" style="margin-top:6px">Phones read these when the game opens. Off hides the feature; nothing is lost.</div>
+      </div>
+      <div class="card">
+        <h2>Message to every player</h2>
+        <div class="row"><input id="bcTitle" type="text" maxlength="40" placeholder="Title (up to 40 letters)"></div>
+        <textarea id="bcBody" maxlength="400" rows="4" placeholder="Message (up to 400 letters)"></textarea>
+        <div class="row">
+          <label class="muted">Show for <select id="bcHours"><option value="6">6 hours</option><option value="24" selected>1 day</option><option value="72">3 days</option><option value="168">1 week</option></select></label>
+          <span class="spacer"></span><button id="bcSend" class="primary">Send to everyone</button>
+        </div>
+        <div class="muted">Each player sees it once, as a NEWS card in the garage.</div>
+        <div id="bcList" style="margin-top:8px"></div>
+      </div>
+    </div>
+  </main>
+
+  <main id="auditView" class="hidden">
+    <div class="card">
+      <h2>Audit log</h2>
+      <div id="auditList"></div>
+      <div class="muted" style="margin-top:6px">Every admin action, newest first. The server writes it; this page can't change it.</div>
+    </div>
+  </main>
+  <div id="adminNote" class="admin-note hidden" role="status" aria-live="polite"></div>
 </div>
 </div>
 
@@ -180,7 +265,7 @@ const money = (n, cur) => {
 
 let stats = null;
 let measure = "active";
-const demo = new URLSearchParams(location.search).has("demo");
+const demo = new URLSearchParams(location.search).has("demo") || location.hash === "#demo";
 let supabase = null;
 
 function el(tag, attrs = {}, text) {
@@ -202,7 +287,11 @@ function table(headers, rows, numericCols = []) {
   }
   rows.forEach((row) => {
     const r = el("tr");
-    row.forEach((cell, i) => r.appendChild(el("td", numericCols.includes(i) ? { class: "num" } : {}, cell)));
+    row.forEach((cell, i) => {
+      const td = el("td", numericCols.includes(i) ? { class: "num" } : {});
+      if (cell instanceof Node) td.appendChild(cell); else td.textContent = cell ?? "";
+      r.appendChild(td);
+    });
     body.appendChild(r);
   });
   return t;
@@ -277,7 +366,7 @@ function drawChart() {
 }
 
 function render() {
-  show("statsView"); show("signinView", false); show("denied", false);
+  show("statsView", view === "stats"); show("signinView", false); show("denied", false); show("tabs");
   show("refresh", !demo); show("signout", !demo);
   $("onlineNow").textContent = fmt(stats.online_now);
   $("activeToday").textContent = fmt(stats.active_today);
@@ -333,6 +422,7 @@ async function start() {
     show("dailyTable", on); show("chart", !on);
   });
   addEventListener("resize", () => stats && drawChart());
+  wireAdmin();
   if (demo) { show("demoBanner"); load(); return; }
 
   const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
@@ -351,6 +441,289 @@ async function start() {
   if (session) { load(); } else { show("signinView"); }
   // Live numbers: refresh every minute while the page is open.
   setInterval(() => { if (session && !document.hidden) load(); }, 60_000);
+}
+
+
+// ---- Admin tools (2026-12-16). Every admin_* call is checked again on the
+// server (is_admin()) and written to the audit log; this page only asks first.
+let view = "stats";
+const VIEWS = ["stats", "players", "reports", "errors", "ops", "audit"];
+const TRUCKS = [["", "Pick a truck"], ["cyber", "Cyber Pickup"], ["dump", "Dump Truck"], ["rocket", "Rocket Truck"],
+                ["monster", "Monster Truck"], ["rally", "Rally Raider"]];
+const FLAG_NAMES = { weekly_events: "Weekly events", online_road: "Online road (runs and scores)",
+                     road_events: "Road events (storms, roadworks, rockslides)", secret_parcels: "Secret parcels" };
+
+function setView(v) {
+  view = v;
+  document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === v)));
+  VIEWS.forEach((name) => show(name + "View", name === v));
+  if (v === "players" && !$("playerList").childElementCount) searchPlayers();
+  if (v === "reports") loadReports();
+  if (v === "errors") loadErrors();
+  if (v === "ops" || v === "audit") loadOverview();
+}
+
+function friendly(m = "") {
+  const map = { not_admin: "this account isn't an admin", not_found: "no such player",
+    confirm_name: "the name you typed doesn't match", bad_amount: "that amount isn't allowed",
+    bad_value: "fill in the missing value", already_claimed: "the player already collected it" };
+  for (const k in map) if (m.includes(k)) return map[k];
+  return m;
+}
+function note(text, bad = false) {
+  const n = $("adminNote");
+  n.textContent = text;
+  n.className = "admin-note" + (bad ? " bad" : "");
+  clearTimeout(note.t);
+  note.t = setTimeout(() => n.classList.add("hidden"), 6000);
+}
+async function call(fn, args = {}) {
+  if (demo) return { data: demoCall(fn, args), error: null };
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) note("Didn't work: " + friendly(error.message), true);
+  return { data, error };
+}
+const when = (t) => t ? new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "-";
+function btn(label, onClick, cls) {
+  const b = el("button", cls ? { class: cls } : {}, label);
+  b.addEventListener("click", onClick);
+  return b;
+}
+function input(type, placeholder, max) {
+  const i = el("input", { type, placeholder, "aria-label": placeholder });
+  if (max) i.setAttribute("maxlength", String(max));
+  return i;
+}
+function select(options) {
+  const s = el("select");
+  options.forEach(([v, label]) => { const o = el("option", { value: v }, label); s.appendChild(o); });
+  return s;
+}
+function row(...children) { const r = el("div", { class: "row" }); children.forEach((c) => r.appendChild(c)); return r; }
+function section(parent, title, help) {
+  const s = el("div", { class: "admin-section" });
+  s.appendChild(el("h3", {}, title));
+  if (help) s.appendChild(el("div", { class: "muted" }, help));
+  parent.appendChild(s);
+  return s;
+}
+const suspended = (p) => p.suspended_until && new Date(p.suspended_until) > new Date();
+function grantText(g) {
+  if (g.kind === "cash") return (g.amount >= 0 ? "+$" : "-$") + fmt(Math.abs(g.amount)) + " cash";
+  if (g.kind === "level") return "Unlock up to level " + g.amount;
+  if (g.kind === "truck") return "Truck: " + (TRUCKS.find((t) => t[0] === g.value)?.[1] ?? g.value);
+  if (g.kind === "reset") return "Reset progress";
+  return "Message";
+}
+const detailText = (d) => d ? Object.entries(d).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${v}`).join(" · ") : "";
+
+async function searchPlayers() {
+  const { data } = await call("admin_find_players", { p_query: $("playerQuery").value.trim() });
+  $("playerList").replaceChildren(table(["Driver", "Level", "Cash", "Status", "Open reports", ""],
+    (data ?? []).map((p) => [p.name, fmt(p.progress?.level ?? p.level), p.progress ? "$" + fmt(p.progress.cash) : "-",
+      suspended(p) ? "Suspended" : "Active", fmt(p.open_reports), btn("Open", () => openPlayer(p))]), [1, 2, 4]));
+}
+
+async function refreshPlayer(id) {
+  const { data } = await call("admin_find_players", { p_query: id });
+  const p = (data ?? []).find((x) => x.id === id);
+  if (p) openPlayer(p, false);
+  searchPlayers();
+}
+
+async function grant(p, kind, amount, value, text) {
+  const { error } = await call("admin_grant", { p_player: p.id, p_kind: kind, p_amount: amount, p_value: value, p_note: text || null });
+  if (!error) { note(`Sent. ${p.name} gets it the next time they open the game signed in.`); refreshPlayer(p.id); }
+}
+
+async function openPlayer(p, scroll = true) {
+  const { data } = await call("admin_player", { p_player: p.id });
+  const d = data ?? { grants: [], reports: [], audit: [] };
+  const box = $("playerDetail");
+  box.replaceChildren();
+  show("playerDetail");
+  box.appendChild(el("h2", {}, p.name));
+  const facts = el("div", { class: "facts" });
+  const add = (k, v) => { facts.appendChild(el("div", { class: "muted" }, k)); facts.appendChild(el("div", {}, v)); };
+  add("Status", suspended(p) ? `Suspended until ${when(p.suspended_until)}${p.suspend_reason ? " · " + p.suspend_reason : ""}` : "Active");
+  add("Level", fmt(p.progress?.level ?? p.level));
+  add("Cash", p.progress ? "$" + fmt(p.progress.cash) : "not sent yet");
+  add("Trucks", (p.progress?.trucks ?? [p.truck]).join(", "));
+  add("Progress from", when(p.progress_at) + (p.progress?.version ? " · app " + p.progress.version : ""));
+  add("Online score this week", p.week_score == null ? "-" : fmt(p.week_score));
+  add("Signs in with", p.providers ?? "-");
+  add("Joined", when(p.created_at));
+  add("Last sign-in", when(p.last_sign_in));
+  add("Account id", p.id);
+  box.appendChild(facts);
+  box.appendChild(el("div", { class: "muted" }, "Saves live on the player's phone. Changes wait on the server and apply the next time this player opens the game signed in; they see a FROM SUPPORT card with your note."));
+
+  const g = section(box, "Give or take");
+  const cash = input("number", "Cash (minus takes away)");
+  const cashNote = input("text", "Note to the player (optional)", 200);
+  g.appendChild(row(cash, cashNote, btn("Send cash", async () => {
+    const n = parseInt(cash.value, 10);
+    if (!n) return note("Type an amount.", true);
+    if (!confirm(`${n > 0 ? "Give" : "Take"} $${fmt(Math.abs(n))} ${n > 0 ? "to" : "from"} ${p.name}?`)) return;
+    grant(p, "cash", n, null, cashNote.value.trim());
+  })));
+  const level = input("number", "Unlock up to level");
+  g.appendChild(row(level, btn("Unlock levels", () => {
+    const n = parseInt(level.value, 10);
+    if (!(n >= 1 && n <= 1000)) return note("Pick a level from 1 to 1000.", true);
+    if (!confirm(`Unlock levels up to ${n} for ${p.name}? Their current level moves up to ${n} if it's lower.`)) return;
+    grant(p, "level", n, null, null);
+  })));
+  const truck = select(TRUCKS);
+  g.appendChild(row(truck, btn("Add truck", () => {
+    if (!truck.value) return note("Pick a truck.", true);
+    if (!confirm(`Give ${p.name} the ${truck.selectedOptions[0].textContent}?`)) return;
+    grant(p, "truck", 0, truck.value, null);
+  })));
+  const msg = input("text", "Message to the player", 200);
+  g.appendChild(row(msg, btn("Send message", () => {
+    if (!msg.value.trim()) return note("Type a message.", true);
+    if (!confirm(`Send this message to ${p.name}?\n\n${msg.value.trim()}`)) return;
+    grant(p, "message", 0, null, msg.value.trim());
+  })));
+
+  const m = section(box, "Moderation");
+  const hours = select([["24", "1 day"], ["72", "3 days"], ["168", "1 week"], ["720", "30 days"], ["87600", "Permanent (10 years)"]]);
+  const reason = input("text", "Reason (the player sees it)", 120);
+  m.appendChild(row(hours, reason, btn("Suspend", async () => {
+    if (!reason.value.trim()) return note("Add a reason.", true);
+    if (!confirm(`Suspend ${p.name} for ${hours.selectedOptions[0].textContent}?\n\nThey're signed out everywhere and can't race, add friends or report until then. Offline play still works.`)) return;
+    const { error } = await call("admin_suspend", { p_player: p.id, p_hours: parseInt(hours.value, 10), p_reason: reason.value.trim() });
+    if (!error) { note(`${p.name} is suspended.`); refreshPlayer(p.id); }
+  }, "danger")));
+  m.appendChild(row(
+    btn("Restore", async () => {
+      if (!confirm(`Lift ${p.name}'s suspension now?`)) return;
+      const { error } = await call("admin_restore", { p_player: p.id });
+      if (!error) { note(`${p.name} can play online again.`); refreshPlayer(p.id); }
+    }),
+    btn("Kick (sign out everywhere)", async () => {
+      if (!confirm(`Sign ${p.name} out on every phone? They can sign straight back in.`)) return;
+      const { error } = await call("admin_kick", { p_player: p.id });
+      if (!error) { note(`${p.name} was signed out.`); refreshPlayer(p.id); }
+    })));
+
+  const z = section(box, "Reset progress", "Deletes their online runs now and resets the save on their phone the next time they open the game. It can't be undone.");
+  const resetNote = input("text", "Note to the player (optional)", 200);
+  z.appendChild(row(resetNote, btn("Reset progress", async () => {
+    const typed = prompt(`Type the driver name (${p.name}) to reset this player's progress.`);
+    if (typed === null) return;
+    const { error } = await call("admin_reset_player", { p_player: p.id, p_confirm_name: typed.trim(), p_note: resetNote.value.trim() || null });
+    if (!error) { note(`${p.name} will be reset the next time they open the game.`); refreshPlayer(p.id); }
+  }, "danger")));
+
+  section(box, "Support changes").appendChild(table(["Sent", "Change", "Note", "State", ""],
+    (d.grants ?? []).map((gr) => [when(gr.created_at), grantText(gr), gr.note ?? "",
+      gr.revoked_at ? "Taken back" : gr.claimed_at ? "Collected " + when(gr.claimed_at) : "Waiting",
+      (!gr.claimed_at && !gr.revoked_at) ? btn("Take back", async () => {
+        if (!confirm("Take back this change before the player collects it?")) return;
+        const { error } = await call("admin_revoke_grant", { p_grant: gr.id });
+        if (!error) { note("Taken back."); refreshPlayer(p.id); }
+      }) : ""])));
+  section(box, "Reports about this player").appendChild(table(["When", "Reason", "Resolved"],
+    (d.reports ?? []).map((r) => [when(r.created_at), r.reason, r.resolved_at ? (r.resolution || "Yes") : "Open"])));
+  section(box, "History").appendChild(table(["When", "Action", "Details"],
+    (d.audit ?? []).map((a) => [when(a.created_at), a.action, detailText(a.details)])));
+  if (scroll) box.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function loadReports() {
+  const { data } = await call("admin_reports", { p_open_only: $("openOnly").checked });
+  $("reportList").replaceChildren(table(["When", "Driver", "Reason", "Reported by", "All reports", ""],
+    (data ?? []).map((r) => [when(r.created_at), r.target_name ?? "(account deleted)", r.reason, r.reporter_name ?? "-",
+      fmt(r.total_on_target),
+      r.resolved_at ? (r.resolution || "Resolved") : row(
+        btn("Open player", () => { setView("players"); $("playerQuery").value = r.target_name ?? ""; searchPlayers(); }),
+        btn("Resolve", async () => {
+          const res = prompt("What did you do? (for example: warned, suspended, no action)", "no action");
+          if (res === null) return;
+          const { error } = await call("admin_resolve_report", { p_id: r.id, p_resolution: res.trim() });
+          if (!error) { note("Report resolved."); loadReports(); }
+        }))]), [4]));
+}
+
+async function loadErrors() {
+  const { data } = await call("admin_errors", { p_days: parseInt($("errorDays").value, 10) });
+  $("errorList").replaceChildren(table(["Where", "What", "Times", "Phones", "Version", "Last seen"],
+    (data?.groups ?? []).map((e) => [e.area, e.message, fmt(e.count), fmt(e.installs), e.version ?? "-", when(e.last_seen)]), [2, 3]));
+}
+
+async function loadOverview() {
+  const { data } = await call("admin_overview");
+  if (!data) return;
+  $("flagList").replaceChildren(table(["Switch", "State", ""], (data.flags ?? []).map((f) => [FLAG_NAMES[f.key] ?? f.key,
+    f.value ? "On" : "Off", btn(f.value ? "Turn off" : "Turn on", async () => {
+      if (!confirm(`Turn ${f.value ? "off" : "on"} "${FLAG_NAMES[f.key] ?? f.key}" for every player?`)) return;
+      const { error } = await call("admin_set_flag", { p_key: f.key, p_value: !f.value });
+      if (!error) { note("Saved. Phones pick it up the next time the game opens."); loadOverview(); }
+    }, f.value ? "danger" : "primary")])));
+  $("bcList").replaceChildren(table(["Message", "Until", ""], (data.broadcasts ?? []).map((b) => [b.title + " · " + b.body,
+    when(b.ends_at), new Date(b.ends_at) > new Date() ? btn("End now", async () => {
+      if (!confirm("Stop showing this message?")) return;
+      const { error } = await call("admin_end_broadcast", { p_id: b.id });
+      if (!error) { note("Message ended."); loadOverview(); }
+    }) : "Ended"])));
+  $("auditList").replaceChildren(table(["When", "Action", "Player", "Details"],
+    (data.audit ?? []).map((a) => [when(a.created_at), a.action, a.target_name ?? (a.target ? "(deleted)" : "-"), detailText(a.details)])));
+}
+
+function wireAdmin() {
+  document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
+  $("playerSearch").addEventListener("click", searchPlayers);
+  $("playerQuery").addEventListener("keydown", (e) => { if (e.key === "Enter") searchPlayers(); });
+  $("openOnly").addEventListener("change", loadReports);
+  $("errorDays").addEventListener("change", loadErrors);
+  $("bcSend").addEventListener("click", async () => {
+    const title = $("bcTitle").value.trim(), body = $("bcBody").value.trim();
+    if (!title || !body) return note("Add a title and a message.", true);
+    const hours = parseInt($("bcHours").value, 10);
+    if (!confirm(`Send this to every player for ${$("bcHours").selectedOptions[0].textContent}?\n\n${title}\n${body}`)) return;
+    const { error } = await call("admin_broadcast", { p_title: title, p_body: body, p_hours: hours });
+    if (!error) { note("Sent. Players see it the next time the game opens."); $("bcTitle").value = ""; $("bcBody").value = ""; loadOverview(); }
+  });
+}
+
+// Sample answers for ?demo (layout checks only; nothing is sent).
+function demoCall(fn, args) {
+  const ago = (h) => new Date(Date.now() - h * 3.6e6).toISOString();
+  const players = [
+    { id: "8f1c2a90-1111-4c3e-9d2a-000000000001", name: "DustyDan", level: 41, truck: "dump", created_at: ago(400),
+      providers: "apple", last_sign_in: ago(2), week_score: 6240, open_reports: 0, suspended_until: null,
+      progress: { level: 41, cash: 182400, trucks: ["stock", "dump"], version: "1.2 (15)" }, progress_at: ago(2) },
+    { id: "8f1c2a90-2222-4c3e-9d2a-000000000002", name: "CrateQueen", level: 63, truck: "rocket", created_at: ago(900),
+      providers: "google", last_sign_in: ago(20), week_score: 5910, open_reports: 2, suspended_until: null,
+      progress: { level: 63, cash: 51200, trucks: ["stock", "cyber", "rocket"], version: "1.2 (15)" }, progress_at: ago(20) },
+    { id: "8f1c2a90-3333-4c3e-9d2a-000000000003", name: "Bumpy_B", level: 12, truck: "stock", created_at: ago(60),
+      providers: "apple", last_sign_in: ago(30), week_score: null, open_reports: 3,
+      suspended_until: new Date(Date.now() + 48 * 3.6e6).toISOString(), suspend_reason: "Rude driver name", progress: null, progress_at: null },
+  ];
+  switch (fn) {
+    case "admin_find_players": { const q = (args.p_query || "").toLowerCase(); return players.filter((p) => !q || p.name.toLowerCase().includes(q) || p.id === q); }
+    case "admin_player": return {
+      grants: [{ id: 3, kind: "cash", amount: 5000, note: "Sorry about the lost cargo.", created_at: ago(1), claimed_at: null },
+               { id: 2, kind: "truck", amount: 0, value: "rally", created_at: ago(30), claimed_at: ago(28) }],
+      reports: [{ id: 9, reason: "NAME", created_at: ago(5), resolved_at: null }],
+      audit: [{ id: 12, action: "grant_cash", details: { amount: 5000, note: "Sorry about the lost cargo." }, created_at: ago(1) }] };
+    case "admin_reports": return [
+      { id: 9, target: players[2].id, target_name: "Bumpy_B", reason: "NAME", reporter_name: "DustyDan", total_on_target: 3, created_at: ago(5) },
+      { id: 8, target: players[1].id, target_name: "CrateQueen", reason: "CHEATING", reporter_name: "LoadLord", total_on_target: 2, created_at: ago(26) }];
+    case "admin_errors": return { groups: [
+      { area: "crash", message: "exc 1 · code 0 · sig 11 · v15 · iPhone OS 27.1", count: 4, installs: 3, version: "1.2 (15)", last_seen: ago(9) },
+      { area: "store", message: "purchase vip_club_weekly StoreKitError 5", count: 2, installs: 2, version: "1.2 (15)", last_seen: ago(14) },
+      { area: "hang", message: "2.4 s · v15 · iPhone OS 26.4", count: 1, installs: 1, version: "1.2 (15)", last_seen: ago(30) }] };
+    case "admin_overview": return {
+      flags: [{ key: "online_road", value: true }, { key: "road_events", value: true }, { key: "secret_parcels", value: true }, { key: "weekly_events", value: false }],
+      broadcasts: [{ id: 4, title: "DOUBLE COINS WEEKEND", body: "Every coin pays double until Monday.", ends_at: new Date(Date.now() + 20 * 3.6e6).toISOString() }],
+      audit: [{ id: 12, action: "grant_cash", target_name: "DustyDan", details: { amount: 5000 }, created_at: ago(1) },
+              { id: 11, action: "suspend", target_name: "Bumpy_B", details: { hours: 72, reason: "Rude driver name" }, created_at: ago(3) },
+              { id: 10, action: "flag", target_name: null, details: { key: "weekly_events", value: false }, created_at: ago(6) }] };
+    default: note("Demo page: nothing was sent."); return null;
+  }
 }
 
 function sampleData() {

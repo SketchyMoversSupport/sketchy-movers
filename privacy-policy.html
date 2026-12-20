@@ -96,6 +96,8 @@ footer .bar { max-width:760px; margin:0 auto; padding:18px 20px; font-size:14px;
 <li>your <strong>best score</strong> on each week's online road, which other players can see on the boards;</li>
 <li>a <strong>recording of your best drive</strong> on each week's online road (the truck's position on the road a few times a second, and the truck you drove), shown as a see-through "ghost" truck to the few players who race against it. It holds no voice, video or touch data;</li>
 <li>reports you send about another driver's name or score;</li>
+<li>a small <strong>progress snapshot</strong> (your furthest level, bank cash, the trucks you own and the app version), sent at most every ten minutes while you're signed in, so we can help if you write to support about lost progress;</li>
+<li>support changes we make to your account (for example cash we add back after a problem, or a suspension for breaking the rules), with a short note, kept with a log of who made them and when;</li>
 <li>standard server logs kept by Supabase for a short time for security (for example the IP address of a sign-in request).</li>
 </ul>
 <p>We use this only to run the online mode: unique names, friends, the boards, removing offensive names and cheating, and counting how many players use it. We don't use it for advertising and don't sell or share it. Names are filtered for offensive words; you can block any driver (they disappear from your boards) and report names or scores. <strong>To delete your online account</strong>, open ONLINE in the game and tap <strong>DELETE ACCOUNT</strong>: your account, email, driver name, friends list, scores and ghost recordings are removed from the server (for Sign in with Apple, we also ask Apple to revoke the game's access). Reports you sent may be kept until we have reviewed them. If you never sign in, no account is stored.</p>
@@ -103,13 +105,14 @@ footer .bar { max-width:760px; margin:0 auto; padding:18px 20px; font-size:14px;
 <p>So we can see how many people play and what sells, the game sends these to the same Supabase database, whether or not you sign in:</p>
 <ul>
 <li>a <strong>random install number</strong> made by the game on first launch (not your device's advertising identifier or any hardware identifier), the app version, and the time while the game is open (about once a minute), which gives us counts like "players online now" and "players today";</li>
-<li>for each in-app purchase or subscription renewal: Apple's transaction number, the product, its price and currency, and the date. We never see who you are or your payment details.</li>
+<li>for each in-app purchase or subscription renewal: Apple's transaction number, the product, its price and currency, and the date. We never see who you are or your payment details;</li>
+<li><strong>error reports</strong>: when something fails in the game (a purchase, the online server) or the game crashes or freezes, a short technical line with the install number, the app version, the iOS version and what failed. Crash and freeze lines come from Apple's built-in diagnostics (MetricKit), and only if you share analytics with app developers in your iPhone's settings. They never include your save, your account or anything you typed.</li>
 </ul>
 <p>These are not linked to your online account, not used for advertising and not shared. Deleting the game starts a new install number. Install and activity records are kept while the game is live; purchase records are kept for our accounts.</p>
 <h2>5. What we don't do</h2>
 <ul>
 <li>We don't sell your personal information.</li>
-<li>We don't use third-party analytics or crash-reporting services; the only counts we keep are those in section 4b. We don't receive the data Google's ad SDK collects in a form that identifies you.</li>
+<li>We don't use third-party analytics or crash-reporting services; the only counts and error reports we keep are those in section 4b. We don't receive the data Google's ad SDK collects in a form that identifies you.</li>
 <li>We don't run servers of our own: online play and the usage counts use Supabase's hosted database (sections 4a and 4b).</li>
 <li>We don't collect information to build profiles about you.</li>
 </ul>
