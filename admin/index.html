@@ -240,6 +240,12 @@
       </div>
     </div>
     <div class="card" style="margin-top:14px">
+      <h2>Gift to one player</h2>
+      <div class="row"><input id="giftOneName" type="text" maxlength="40" placeholder="Driver name (as shown in the game)" aria-label="Driver name"></div>
+      <div id="giftOne"></div>
+      <div class="muted">Only this driver gets it, the next time they open the game signed in, with a FROM SUPPORT card and your note. To see their level, cash and past gifts first, use the Players tab.</div>
+    </div>
+    <div class="card" style="margin-top:14px">
       <h2>Gift to every player</h2>
       <div id="giftAll"></div>
       <div class="muted">Goes to every driver with an online account (suspended ones skipped). Each phone collects it once, the next time the game opens signed in, and shows a FROM SUPPORT card. Players who never signed in can't receive gifts.</div>
@@ -628,7 +634,7 @@ async function searchPlayers() {
   const { data } = await call("admin_find_players", { p_query: $("playerQuery").value.trim() });
   $("playerList").replaceChildren(table(["Driver", "Level", "Cash", "Status", "Open reports", ""],
     (data ?? []).map((p) => [p.name, fmt(p.progress?.level ?? p.level), p.progress ? "$" + fmt(p.progress.cash) : "-",
-      suspended(p) ? "Suspended" : "Active", fmt(p.open_reports), btn("Open", () => openPlayer(p))]), [1, 2, 4]));
+      suspended(p) ? "Suspended" : "Active", fmt(p.open_reports), btn("Open / gift", () => openPlayer(p))]), [1, 2, 4]));
 }
 
 async function refreshPlayer(id) {
@@ -636,6 +642,20 @@ async function refreshPlayer(id) {
   const p = (data ?? []).find((x) => x.id === id);
   if (p) openPlayer(p, false);
   searchPlayers();
+}
+
+async function findDriver(name) {
+  const q = name.trim();
+  if (!q) { note("Type the driver's name.", true); return null; }
+  const { data, error } = await call("admin_find_players", { p_query: q });
+  if (error) return null;
+  const list = data ?? [];
+  const exact = list.filter((p) => p.name.toLowerCase() === q.toLowerCase());
+  if (exact.length === 1) return exact[0];
+  if (list.length === 1) return list[0];
+  if (!list.length) { note(`No driver called "${q}". Check the spelling, or search in the Players tab.`, true); return null; }
+  note(`${list.length} drivers match "${q}": ${list.slice(0, 5).map((p) => p.name).join(", ")}${list.length > 5 ? ", ..." : ""}. Type the full name.`, true);
+  return null;
 }
 
 async function grant(p, kind, amount, value, text) {
@@ -764,6 +784,14 @@ function wireAdmin() {
   $("playerQuery").addEventListener("keydown", (e) => { if (e.key === "Enter") searchPlayers(); });
   $("openOnly").addEventListener("change", loadReports);
   $("errorDays").addEventListener("change", loadErrors);
+  giftForm($("giftOne"), async (kind, amount, value, text, summary, done) => {
+    const p = await findDriver($("giftOneName").value);
+    if (!p) return;
+    const lvl = p.progress?.level ?? p.level;
+    const take = kind === "cash" && amount < 0;
+    if (!confirm(`${take ? "Take from" : "Give to"} ${p.name} (level ${fmt(lvl)}): ${summary}?${text ? "\n\nNote: " + text : ""}`)) return;
+    if (await grant(p, kind, amount, value, text)) done();
+  });
   giftForm($("giftAll"), async (kind, amount, value, text, summary, done) => {
     if (kind === "cash" && amount < 0) return note("You can only take cash from one player at a time.", true);
     if (!confirm(`Give EVERY player: ${summary}?${text ? "\n\nNote: " + text : ""}\n\nThis can't be undone in one step.`)) return;
