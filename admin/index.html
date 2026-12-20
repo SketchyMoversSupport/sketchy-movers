@@ -96,6 +96,7 @@
     border-radius: 8px; background: var(--surface-1); color: var(--text-primary); }
   .row input[type=text] { flex: 1 1 220px; }
   .row input[type=number] { width: 170px; }
+  .gift-fields { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   textarea { width: 100%; box-sizing: border-box; resize: vertical; }
   button.danger { color: var(--critical); border-color: var(--critical); }
   .facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 14px; margin: 8px 0 12px; }
@@ -237,6 +238,11 @@
         <div class="muted">Each player sees it once, as a NEWS card in the garage.</div>
         <div id="bcList" style="margin-top:8px"></div>
       </div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Gift to every player</h2>
+      <div id="giftAll"></div>
+      <div class="muted">Goes to every driver with an online account (suspended ones skipped). Each phone collects it once, the next time the game opens signed in, and shows a FROM SUPPORT card. Players who never signed in can't receive gifts.</div>
     </div>
   </main>
 
@@ -450,6 +456,30 @@ let view = "stats";
 const VIEWS = ["stats", "players", "reports", "errors", "ops", "audit"];
 const TRUCKS = [["", "Pick a truck"], ["cyber", "Cyber Pickup"], ["dump", "Dump Truck"], ["rocket", "Rocket Truck"],
                 ["monster", "Monster Truck"], ["rally", "Rally Raider"]];
+// Gifts (2026-12-19). STYLE_ITEMS mirrors StyleCatalog in TruckStyle.swift
+// (shop / secret / exclusive); keep them in step when items are added.
+const STYLE_ITEMS = [["paint.cherry", "paint", "CHERRY RED", 6000, "shop"], ["paint.ocean", "paint", "OCEAN BLUE", 6000, "shop"], ["paint.mint", "paint", "MINT", 6000, "shop"], ["paint.sunset", "paint", "SUNSET ORANGE", 7500, "shop"], ["paint.bubblegum", "paint", "BUBBLEGUM", 7500, "shop"], ["paint.army", "paint", "ARMY GREEN", 7500, "shop"], ["paint.midnight", "paint", "MIDNIGHT", 9000, "shop"], ["paint.snow", "paint", "SNOW WHITE", 9000, "shop"], ["paint.gold", "paint", "GOLD LEAF", 0, "secret"], ["paint.chrome", "paint", "MIRROR CHROME", 0, "exclusive"], ["paint.galaxy", "paint", "GALAXY PURPLE", 0, "exclusive"], ["paint.lava", "paint", "LAVA RED", 0, "exclusive"], ["paint.toxic", "paint", "TOXIC LIME", 0, "exclusive"], ["wheels.chrome", "wheels", "CHROME", 4000, "shop"], ["wheels.black", "wheels", "MATTE BLACK", 4000, "shop"], ["wheels.red", "wheels", "RACING RED", 4500, "shop"], ["wheels.gold", "wheels", "GOLD", 8000, "shop"], ["wheels.neon", "wheels", "NEON GREEN", 0, "secret"], ["wheels.diamond", "wheels", "DIAMOND", 0, "exclusive"], ["wheels.pink", "wheels", "HOT PINK", 0, "exclusive"], ["lights.yellow", "lights", "FOG YELLOW", 3000, "shop"], ["lights.ice", "lights", "ICE BLUE", 3500, "shop"], ["lights.purple", "lights", "PARTY PURPLE", 0, "secret"], ["lights.red", "lights", "SIREN RED", 0, "exclusive"], ["lights.green", "lights", "ALIEN GREEN", 0, "exclusive"], ["horn.air", "horn", "AIR HORN", 5000, "shop"], ["horn.triple", "horn", "TRIPLE TONE", 5000, "shop"], ["horn.clown", "horn", "CLOWN HONK", 6000, "shop"], ["horn.train", "horn", "FREIGHT TRAIN", 8000, "shop"], ["horn.duck", "horn", "RUBBER DUCK", 0, "secret"], ["topper.cone", "topper", "TRAFFIC CONE", 3000, "shop"], ["topper.beacon", "topper", "WORK BEACON", 5000, "shop"], ["topper.horns", "topper", "AIR HORNS", 7000, "shop"], ["topper.pizza", "topper", "PIZZA SLICE", 9000, "shop"], ["topper.duck", "topper", "RUBBER DUCK", 12000, "shop"], ["topper.crown", "topper", "GOLD CROWN", 0, "secret"], ["decal.stripes", "decal", "RACING STRIPES", 5000, "shop"], ["decal.stars", "decal", "STARS", 5000, "shop"], ["decal.checker", "decal", "CHECKERS", 6500, "shop"], ["decal.flames", "decal", "FLAMES", 9000, "shop"], ["decal.bolt", "decal", "LIGHTNING", 0, "secret"]];
+const SLOT_NAMES = { paint: "Paint", wheels: "Rims", lights: "Lights", horn: "Horn", topper: "Topper", decal: "Decal" };
+const PURCHASES = [["", "Pick a purchase"], ["mega_cash_pack", "Mega Cash Pack ($4.99): +$200,000 x pay scale"],
+  ["starter_cash_pack", "Starter Cash Pack ($0.99): +$25,000 x pay scale"],
+  ["starter_pack", "Starter Pack ($2.99): Cyber Pickup, cash, 3 insurance"],
+  ["vip_monster_truck", "VIP Monster Truck ($4.99)"], ["vault_break", "Open the Cash Vault ($2.99)"],
+  ["insurance_pack", "Insurance Pack ($0.99): 5 tokens"], ["vip_club_weekly", "VIP Club: 30 days of perks (no subscription)"]];
+const UPGRADES = [["all", "All upgrades"], ["engine", "Turbo"], ["tires", "Grip"], ["suspension", "Suspension"],
+  ["walls", "Bed walls"], ["straps", "Straps"], ["bumper", "Bumper"], ["magnet", "Magnet"], ["value", "Cargo value"],
+  ["steering", "Steering"], ["brakes", "Brakes"], ["stability", "Stability"], ["transmission", "Gearbox"]];
+const UPGRADE_TRUCKS = [["all", "Every truck they own"], ["stock", "Stock Pickup"], ...TRUCKS.slice(1)];
+const nice = (t) => t.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+const styleName = (id) => {
+  if (id === "secret.all") return "every secret style item";
+  if (id === "exclusive.all") return "every exclusive style item";
+  const it = STYLE_ITEMS.find((x) => x[0] === id);
+  return it ? `${SLOT_NAMES[it[1]]}: ${nice(it[2])}${it[4] === "shop" ? "" : " (" + it[4] + ")"}` : id;
+};
+const GIFT_KINDS = [["cash", "Cash"], ["purchase", "A purchase (same as buying it)"], ["style", "Style item (shop, secret, exclusive)"],
+  ["truck", "Truck"], ["upgrade", "Upgrades"], ["insurance", "Cargo insurance tokens"], ["retries", "Extra retries this week"],
+  ["vip", "VIP Club days"], ["level", "Unlock levels"], ["message", "Message only"]];
+
 const FLAG_NAMES = { weekly_events: "Weekly events", online_road: "Online road (runs and scores)",
                      road_events: "Road events (storms, roadworks, rockslides)", secret_parcels: "Secret parcels" };
 
@@ -513,7 +543,84 @@ function grantText(g) {
   if (g.kind === "level") return "Unlock up to level " + g.amount;
   if (g.kind === "truck") return "Truck: " + (TRUCKS.find((t) => t[0] === g.value)?.[1] ?? g.value);
   if (g.kind === "reset") return "Reset progress";
+  if (g.kind === "purchase") return "Purchase: " + (PURCHASES.find((x) => x[0] === g.value)?.[1] ?? g.value);
+  if (g.kind === "style") return "Style: " + styleName(g.value);
+  if (g.kind === "upgrade") {
+    const [t, k] = (g.value ?? ".").split(".");
+    return `${UPGRADES.find((x) => x[0] === k)?.[1] ?? k} to level ${g.amount} on ${UPGRADE_TRUCKS.find((x) => x[0] === t)?.[1] ?? t}`;
+  }
+  if (g.kind === "insurance") return `+${g.amount} insurance tokens`;
+  if (g.kind === "retries") return `+${g.amount} retries this week`;
+  if (g.kind === "vip") return `VIP Club for ${g.amount} days`;
   return "Message";
+}
+
+// One form for every gift. send(kind, amount, value, note, summary, done) does the call.
+function giftForm(box, send) {
+  const kind = select(GIFT_KINDS);
+  const fields = el("div", { class: "gift-fields" });
+  const noteBox = input("text", "Note to the player (optional; required for a message)", 200);
+  let read = () => null;
+  const styleSelect = () => {
+    const s = el("select", { "aria-label": "Style item" });
+    s.appendChild(el("option", { value: "" }, "Pick a style item"));
+    const group = (label, rows) => {
+      const g = el("optgroup", { label });
+      rows.forEach((r) => g.appendChild(el("option", { value: r[0] }, `${SLOT_NAMES[r[1]]}: ${nice(r[2])}${r[3] ? " ($" + fmt(r[3]) + ")" : ""}`)));
+      s.appendChild(g);
+    };
+    group("Exclusive (never sold, only from you)", STYLE_ITEMS.filter((r) => r[4] === "exclusive"));
+    group("Secret (secret parcel rewards)", STYLE_ITEMS.filter((r) => r[4] === "secret"));
+    group("Shop", STYLE_ITEMS.filter((r) => r[4] === "shop"));
+    const all = el("optgroup", { label: "Groups" });
+    all.appendChild(el("option", { value: "exclusive.all" }, "Every exclusive item"));
+    all.appendChild(el("option", { value: "secret.all" }, "Every secret item"));
+    s.appendChild(all);
+    return s;
+  };
+  const render = () => {
+    fields.replaceChildren();
+    const k = kind.value;
+    const num = (ph) => { const i = input("number", ph); fields.appendChild(i); return i; };
+    if (k === "cash") {
+      const n = num("Amount (minus takes away)");
+      read = () => { const v = parseInt(n.value, 10); return v ? [v, null, `${v > 0 ? "+" : "-"}$${fmt(Math.abs(v))} cash`] : "Type an amount."; };
+    } else if (k === "purchase") {
+      const s = select(PURCHASES); fields.appendChild(s);
+      read = () => s.value ? [0, s.value, s.selectedOptions[0].textContent] : "Pick a purchase.";
+    } else if (k === "style") {
+      const s = styleSelect(); fields.appendChild(s);
+      read = () => s.value ? [0, s.value, styleName(s.value)] : "Pick a style item.";
+    } else if (k === "truck") {
+      const s = select(TRUCKS); fields.appendChild(s);
+      read = () => s.value ? [0, s.value, s.selectedOptions[0].textContent] : "Pick a truck.";
+    } else if (k === "upgrade") {
+      const t = select(UPGRADE_TRUCKS), u = select(UPGRADES);
+      const lv = select([...Array(10)].map((_, i) => [String(10 - i), "Level " + (10 - i) + (i === 0 ? " (max)" : "")]));
+      fields.append(t, u, lv);
+      read = () => [parseInt(lv.value, 10), `${t.value}.${u.value}`,
+        `${u.selectedOptions[0].textContent} to level ${lv.value} on ${t.selectedOptions[0].textContent.toLowerCase()}`];
+    } else if (k === "insurance" || k === "retries" || k === "vip" || k === "level") {
+      const lim = { insurance: [100, "Tokens (1-100)", "insurance tokens"], retries: [50, "Retries (1-50)", "extra retries"],
+                    vip: [365, "Days (1-365)", "days of VIP Club"], level: [1000, "Unlock up to level (1-1000)", ""] }[k];
+      const n = num(lim[1]);
+      read = () => {
+        const v = parseInt(n.value, 10);
+        if (!(v >= 1 && v <= lim[0])) return `Pick a number from 1 to ${lim[0]}.`;
+        return [v, null, k === "level" ? `levels up to ${v} unlocked` : `${v} ${lim[2]}`];
+      };
+    } else {
+      read = () => noteBox.value.trim() ? [0, null, "a message"] : "Type the message in the note box.";
+    }
+  };
+  kind.addEventListener("change", render);
+  render();
+  box.appendChild(row(kind, fields));
+  box.appendChild(row(noteBox, btn("Send gift", () => {
+    const r = read();
+    if (typeof r === "string") return note(r, true);
+    send(kind.value, r[0], r[1], noteBox.value.trim(), r[2], () => { noteBox.value = ""; render(); });
+  }, "primary")));
 }
 const detailText = (d) => d ? Object.entries(d).filter(([, v]) => v !== null && v !== "").map(([k, v]) => `${k}: ${v}`).join(" · ") : "";
 
@@ -534,6 +641,7 @@ async function refreshPlayer(id) {
 async function grant(p, kind, amount, value, text) {
   const { error } = await call("admin_grant", { p_player: p.id, p_kind: kind, p_amount: amount, p_value: value, p_note: text || null });
   if (!error) { note(`Sent. ${p.name} gets it the next time they open the game signed in.`); refreshPlayer(p.id); }
+  return !error;
 }
 
 async function openPlayer(p, scroll = true) {
@@ -558,34 +666,12 @@ async function openPlayer(p, scroll = true) {
   box.appendChild(facts);
   box.appendChild(el("div", { class: "muted" }, "Saves live on the player's phone. Changes wait on the server and apply the next time this player opens the game signed in; they see a FROM SUPPORT card with your note."));
 
-  const g = section(box, "Give or take");
-  const cash = input("number", "Cash (minus takes away)");
-  const cashNote = input("text", "Note to the player (optional)", 200);
-  g.appendChild(row(cash, cashNote, btn("Send cash", async () => {
-    const n = parseInt(cash.value, 10);
-    if (!n) return note("Type an amount.", true);
-    if (!confirm(`${n > 0 ? "Give" : "Take"} $${fmt(Math.abs(n))} ${n > 0 ? "to" : "from"} ${p.name}?`)) return;
-    grant(p, "cash", n, null, cashNote.value.trim());
-  })));
-  const level = input("number", "Unlock up to level");
-  g.appendChild(row(level, btn("Unlock levels", () => {
-    const n = parseInt(level.value, 10);
-    if (!(n >= 1 && n <= 1000)) return note("Pick a level from 1 to 1000.", true);
-    if (!confirm(`Unlock levels up to ${n} for ${p.name}? Their current level moves up to ${n} if it's lower.`)) return;
-    grant(p, "level", n, null, null);
-  })));
-  const truck = select(TRUCKS);
-  g.appendChild(row(truck, btn("Add truck", () => {
-    if (!truck.value) return note("Pick a truck.", true);
-    if (!confirm(`Give ${p.name} the ${truck.selectedOptions[0].textContent}?`)) return;
-    grant(p, "truck", 0, truck.value, null);
-  })));
-  const msg = input("text", "Message to the player", 200);
-  g.appendChild(row(msg, btn("Send message", () => {
-    if (!msg.value.trim()) return note("Type a message.", true);
-    if (!confirm(`Send this message to ${p.name}?\n\n${msg.value.trim()}`)) return;
-    grant(p, "message", 0, null, msg.value.trim());
-  })));
+  const g = section(box, "Give or take", "Anything in the game: cash, purchases, style items (including secret and exclusive ones), trucks, upgrades, tokens, retries, VIP days, levels or just a message.");
+  giftForm(g, (kind, amount, value, text, summary, done) => {
+    const take = kind === "cash" && amount < 0;
+    if (!confirm(`${take ? "Take from" : "Give to"} ${p.name}: ${summary}?${text ? "\n\nNote: " + text : ""}`)) return;
+    grant(p, kind, amount, value, text).then((ok) => { if (ok) done(); });
+  });
 
   const m = section(box, "Moderation");
   const hours = select([["24", "1 day"], ["72", "3 days"], ["168", "1 week"], ["720", "30 days"], ["87600", "Permanent (10 years)"]]);
@@ -678,6 +764,12 @@ function wireAdmin() {
   $("playerQuery").addEventListener("keydown", (e) => { if (e.key === "Enter") searchPlayers(); });
   $("openOnly").addEventListener("change", loadReports);
   $("errorDays").addEventListener("change", loadErrors);
+  giftForm($("giftAll"), async (kind, amount, value, text, summary, done) => {
+    if (kind === "cash" && amount < 0) return note("You can only take cash from one player at a time.", true);
+    if (!confirm(`Give EVERY player: ${summary}?${text ? "\n\nNote: " + text : ""}\n\nThis can't be undone in one step.`)) return;
+    const { data, error } = await call("admin_grant_all", { p_kind: kind, p_amount: amount, p_value: value, p_note: text || null });
+    if (!error) { note(`Sent to ${fmt(data ?? 0)} players. Each gets it the next time they open the game signed in.`); done(); loadOverview(); }
+  });
   $("bcSend").addEventListener("click", async () => {
     const title = $("bcTitle").value.trim(), body = $("bcBody").value.trim();
     if (!title || !body) return note("Add a title and a message.", true);
@@ -706,6 +798,7 @@ function demoCall(fn, args) {
     case "admin_find_players": { const q = (args.p_query || "").toLowerCase(); return players.filter((p) => !q || p.name.toLowerCase().includes(q) || p.id === q); }
     case "admin_player": return {
       grants: [{ id: 3, kind: "cash", amount: 5000, note: "Sorry about the lost cargo.", created_at: ago(1), claimed_at: null },
+               { id: 4, kind: "style", amount: 0, value: "paint.galaxy", created_at: ago(2), claimed_at: null },
                { id: 2, kind: "truck", amount: 0, value: "rally", created_at: ago(30), claimed_at: ago(28) }],
       reports: [{ id: 9, reason: "NAME", created_at: ago(5), resolved_at: null }],
       audit: [{ id: 12, action: "grant_cash", details: { amount: 5000, note: "Sorry about the lost cargo." }, created_at: ago(1) }] };
@@ -722,6 +815,7 @@ function demoCall(fn, args) {
       audit: [{ id: 12, action: "grant_cash", target_name: "DustyDan", details: { amount: 5000 }, created_at: ago(1) },
               { id: 11, action: "suspend", target_name: "Bumpy_B", details: { hours: 72, reason: "Rude driver name" }, created_at: ago(3) },
               { id: 10, action: "flag", target_name: null, details: { key: "weekly_events", value: false }, created_at: ago(6) }] };
+    case "admin_grant_all": note("Demo page: nothing was sent."); return 312;
     default: note("Demo page: nothing was sent."); return null;
   }
 }
